@@ -1,0 +1,658 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>痛みの記録（人体図）</title>
+<style>
+/* 構成: ①人体図で場所をタップ → ②強さ(0〜10)を入力して記録 → ③日ごとの推移グラフ → 記録一覧。
+   記録はこの端末のブラウザ（localStorage）にだけ保存されます。外部通信はありません。 */
+:root{
+  --bg:#f5f4ef; --surface:#fffffc; --ink:#1e2a2b; --muted:#5d6b6c; --line:#d8dcd4;
+  --accent:#2d6b66; --accent-soft:#d9e8e5; --on-accent:#ffffff;
+  --pain:#b4533a; --body:#e9e6dc; --body-line:#b9b5a6;
+  font-family:"Noto Sans JP",system-ui,-apple-system,"Hiragino Sans","Yu Gothic",sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#141a1b; --surface:#1d2627; --ink:#e6ece9; --muted:#9dabaa; --line:#34413f;
+    --accent:#7cc0b6; --accent-soft:#213634; --on-accent:#0f1718;
+    --pain:#ef8c71; --body:#2a3536; --body-line:#4a5a58; color-scheme:dark;
+  }
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+[hidden]{display:none !important}
+body{
+  margin:0; background:var(--bg); color:var(--ink); font-size:16px; line-height:1.7;
+  padding:20px max(16px, env(safe-area-inset-right, 0px)) 40px max(16px, env(safe-area-inset-left, 0px));
+}
+main{max-width:720px; margin:0 auto; display:grid; gap:16px}
+header h1{font-size:24px; margin:0 0 4px; line-height:1.3}
+header p{margin:0; color:var(--muted)}
+.card{background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:16px}
+.card h2{font-size:17px; margin:0 0 12px; line-height:1.4}
+.cardhead{display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; margin-bottom:12px}
+.cardhead h2{margin:0}
+.lead{color:var(--muted); margin:8px 0 0; font-size:14px}
+
+/* ボタン・切り替え */
+button{
+  font:inherit; min-height:44px; padding:0 16px; border-radius:10px; cursor:pointer;
+  border:1px solid var(--line); background:var(--surface); color:var(--ink);
+}
+button:focus-visible, input:focus-visible, textarea:focus-visible, .part:focus-visible, .dot:focus-visible{
+  outline:3px solid var(--accent); outline-offset:2px;
+}
+button.primary{background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:700; width:100%}
+.seg{display:inline-flex; border:1px solid var(--line); border-radius:999px; overflow:hidden}
+.seg button{border:none; border-radius:0; min-height:40px; padding:0 14px; background:transparent}
+.seg button[aria-pressed="true"]{background:var(--accent); color:var(--on-accent); font-weight:700}
+.btnrow{display:flex; gap:8px; flex-wrap:wrap; margin-top:12px}
+
+/* ① 人体図 */
+.bodywrap{display:flex; justify-content:center; margin-top:12px}
+svg.body{width:100%; max-width:240px; height:auto; display:block}
+.part{
+  fill:var(--body); stroke:var(--body-line); stroke-width:1.5; cursor:pointer;
+  transition:fill .15s; touch-action:manipulation;
+}
+.part:hover{fill:var(--accent-soft)}
+.part.sel{fill:var(--pain); stroke:var(--pain)}
+.chips{display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; min-height:44px; align-items:center}
+.chip{
+  min-height:36px; padding:0 12px; border-radius:999px; font-size:14px;
+  background:var(--accent-soft); border-color:transparent; color:var(--ink);
+}
+.chip::after{content:" ×"; color:var(--muted)}
+.none{color:var(--muted); font-size:14px}
+
+/* ② 強さ・入力 */
+.scoreRow{display:grid; grid-template-columns:1fr 84px; gap:12px; align-items:center}
+input[type="range"]{width:100%; accent-color:var(--pain); height:36px; margin:0}
+input[type="number"], input[type="date"], textarea{
+  font:inherit; width:100%; min-height:44px; padding:8px 10px; border-radius:10px;
+  border:1px solid var(--line); background:var(--bg); color:var(--ink);
+}
+input[type="number"]{font-size:20px; font-weight:700; text-align:center}
+.scale{display:flex; justify-content:space-between; font-size:12px; color:var(--muted); margin-top:4px}
+.scoreText{margin:10px 0 0; font-size:15px}
+.scoreText strong{font-size:28px; color:var(--pain); margin-right:6px}
+.field{display:grid; gap:6px; margin-top:14px}
+.field label{font-weight:600; font-size:14px}
+textarea{resize:vertical}
+.msg{min-height:1.6em; margin:10px 0 0; color:var(--accent); font-weight:700; font-size:14px}
+.msg.err{color:var(--pain)}
+
+/* ③ グラフ */
+svg.chart{width:100%; max-width:600px; height:auto; display:block; margin:0 auto}
+.chart .grid{stroke:var(--line); stroke-width:1}
+.chart .axis{fill:var(--muted); font-size:12px; font-family:inherit}
+.chart .trend{fill:none; stroke:var(--accent); stroke-width:2.5; stroke-linejoin:round; stroke-linecap:round}
+.chart .dot{fill:var(--accent); stroke:var(--surface); stroke-width:1.5; cursor:pointer}
+.chart .dot:hover{fill:var(--pain)}
+.chart .dot.on{fill:var(--pain)}
+.chartInfo{min-height:1.6em; margin:10px 0 0; font-weight:600; font-size:15px}
+.summary{margin:6px 0 0; color:var(--muted); font-size:14px}
+
+/* ④ 一覧 */
+.entry{display:grid; gap:4px; padding:12px 0; border-top:1px solid var(--line)}
+.entry:first-child{border-top:none; padding-top:0}
+.entry .row{display:flex; justify-content:space-between; gap:8px; align-items:baseline}
+.entry .date{font-weight:700}
+.entry .score{font-size:20px; font-weight:700; color:var(--pain)}
+.entry .meta{color:var(--muted); font-size:14px; overflow-wrap:anywhere}
+.del{
+  justify-self:start; min-height:36px; padding:0 6px; border:none; background:none;
+  color:var(--pain); text-decoration:underline; font-size:14px;
+}
+.empty{color:var(--muted); margin:0}
+footer{color:var(--muted); font-size:13px; padding:0 4px}
+
+/* 印刷（先生に見せる用）: 入力部分を隠し、グラフと記録一覧だけを出す */
+@media print{
+  :root{
+    --bg:#fff; --surface:#fff; --ink:#000; --muted:#333; --line:#999;
+    --accent:#000; --accent-soft:#eee; --on-accent:#fff; --pain:#000; --body:#fff; --body-line:#000;
+  }
+  body{background:#fff; color:#000; padding:0; font-size:12pt}
+  .no-print{display:none !important}
+  main{max-width:none; gap:10px}
+  .card{border:none; border-radius:0; padding:0; break-inside:avoid}
+  .chart .trend{stroke:#000}
+  .chart .dot{fill:#000; stroke:#fff}
+  .entry .score{color:#000}
+}
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>痛みの記録</h1>
+  <p>寝る前に痛い場所と強さを記録しておくと、次の受診のときに推移を先生に見せられます。</p>
+</header>
+
+<!-- ① 人体図 -->
+<section class="card no-print" aria-labelledby="h-map">
+  <h2 id="h-map">① 痛い場所をタップ</h2>
+  <div class="seg" role="group" aria-label="人体図の向き">
+    <button type="button" id="viewFront" aria-pressed="true">前から</button>
+    <button type="button" id="viewBack" aria-pressed="false">後ろから</button>
+  </div>
+  <div class="bodywrap">
+    <svg id="bodyFront" class="body" viewBox="0 0 200 410" role="group" aria-label="人体図（前）"></svg>
+    <svg id="bodyBack" class="body" viewBox="0 0 200 410" role="group" aria-label="人体図（後ろ）" hidden></svg>
+  </div>
+  <p class="lead">「右・左」は体の右・左です。もう一度タップすると解除できます。部位は複数選べます（選ばなくても記録できます）。</p>
+  <div class="chips" id="chips" aria-live="polite"></div>
+</section>
+
+<!-- ② 強さ・記録 -->
+<section class="card no-print" aria-labelledby="h-input">
+  <h2 id="h-input">② 痛みの強さを入れて記録</h2>
+
+  <div class="scoreRow">
+    <input type="range" id="score" min="0" max="10" step="1" value="0" aria-label="痛みの強さ（スライダー、0〜10）">
+    <input type="number" id="scoreNum" min="0" max="10" step="1" value="0" inputmode="numeric" aria-label="痛みの強さ（数字で入力、0〜10）">
+  </div>
+  <div class="scale" aria-hidden="true"><span>0 なし</span><span>5</span><span>10 最悪</span></div>
+  <p class="scoreText" id="scoreText" aria-live="polite"></p>
+
+  <div class="field">
+    <label for="date">日付</label>
+    <input type="date" id="date">
+  </div>
+  <div class="field">
+    <label for="memo">メモ（任意）</label>
+    <textarea id="memo" rows="2" maxlength="200" placeholder="例：階段で強くなった、よく眠れた"></textarea>
+  </div>
+
+  <div class="btnrow">
+    <button type="button" class="primary" id="save">記録する</button>
+  </div>
+  <p class="msg" id="saveMsg" role="status"></p>
+</section>
+
+<!-- ③ 推移グラフ -->
+<section class="card" aria-labelledby="h-chart">
+  <div class="cardhead">
+    <h2 id="h-chart">③ 痛みの推移</h2>
+    <div class="seg no-print" role="group" aria-label="表示期間">
+      <button type="button" data-range="14" aria-pressed="false">14日</button>
+      <button type="button" data-range="30" aria-pressed="true">30日</button>
+      <button type="button" data-range="all" aria-pressed="false">すべて</button>
+    </div>
+  </div>
+  <svg id="chart" class="chart" viewBox="0 0 360 230" role="img" aria-label="痛みの強さの推移グラフ（日ごとの平均）"></svg>
+  <p class="chartInfo" id="chartInfo" aria-live="polite">点をタップすると、その日の値と部位が表示されます。</p>
+  <p class="summary" id="summary"></p>
+  <div class="btnrow no-print">
+    <button type="button" id="printBtn">先生に見せる（印刷・PDF保存）</button>
+  </div>
+</section>
+
+<!-- ④ 記録一覧 -->
+<section class="card" aria-labelledby="h-list">
+  <h2 id="h-list">記録一覧</h2>
+  <div id="list"></div>
+</section>
+
+<footer class="no-print">
+  <p>記録はこの端末のブラウザの中にだけ保存されます。ブラウザのサイトデータを消去すると記録も消えるので、大切な記録は印刷またはPDF保存をしておいてください。</p>
+</footer>
+
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  const KEY = "pain-map-idea1-v1";
+  const NS = "http://www.w3.org/2000/svg";
+
+  // 部位（表示順）
+  const REGIONS = [
+    ["head", "頭"], ["neck", "首"], ["shR", "右肩"], ["shL", "左肩"],
+    ["chest", "胸"], ["back", "背中"], ["belly", "お腹"], ["waist", "腰"], ["butt", "お尻"],
+    ["armUR", "右の上腕"], ["armUL", "左の上腕"], ["armFR", "右のひじ〜前腕"], ["armFL", "左のひじ〜前腕"],
+    ["handR", "右手"], ["handL", "左手"],
+    ["thighR", "右のもも"], ["thighL", "左のもも"], ["kneeR", "右のひざ"], ["kneeL", "左のひざ"],
+    ["shinR", "右のすね・ふくらはぎ"], ["shinL", "左のすね・ふくらはぎ"], ["footR", "右の足"], ["footL", "左の足"]
+  ];
+  const NAME = Object.fromEntries(REGIONS);
+  const ORDER = Object.fromEntries(REGIONS.map((r, i) => [r[0], i]));
+
+  // 図形（200×410 の座標）
+  const GEO = {
+    head:   { t: "circle",  a: { cx: 100, cy: 36, r: 24 } },
+    neck:   { t: "rect",    a: { x: 92, y: 60, width: 16, height: 18, rx: 5 } },
+    shR:    { t: "ellipse", a: { cx: 62, cy: 92, rx: 15, ry: 11 } },
+    shL:    { t: "ellipse", a: { cx: 138, cy: 92, rx: 15, ry: 11 } },
+    chest:  { t: "rect",    a: { x: 76, y: 80, width: 48, height: 56, rx: 10 } },
+    back:   { t: "rect",    a: { x: 76, y: 80, width: 48, height: 56, rx: 10 } },
+    belly:  { t: "rect",    a: { x: 80, y: 138, width: 40, height: 50, rx: 10 } },
+    waist:  { t: "rect",    a: { x: 80, y: 138, width: 40, height: 50, rx: 10 } },
+    butt:   { t: "rect",    a: { x: 78, y: 186, width: 44, height: 18, rx: 9 } },
+    armUR:  { t: "rect",    a: { x: 44, y: 102, width: 16, height: 58, rx: 8 } },
+    armUL:  { t: "rect",    a: { x: 140, y: 102, width: 16, height: 58, rx: 8 } },
+    armFR:  { t: "rect",    a: { x: 42, y: 162, width: 14, height: 68, rx: 7 } },
+    armFL:  { t: "rect",    a: { x: 144, y: 162, width: 14, height: 68, rx: 7 } },
+    handR:  { t: "ellipse", a: { cx: 49, cy: 248, rx: 10, ry: 16 } },
+    handL:  { t: "ellipse", a: { cx: 151, cy: 248, rx: 10, ry: 16 } },
+    thighR: { t: "rect",    a: { x: 78, y: 190, width: 21, height: 84, rx: 10 } },
+    thighL: { t: "rect",    a: { x: 101, y: 190, width: 21, height: 84, rx: 10 } },
+    kneeR:  { t: "rect",    a: { x: 79, y: 276, width: 20, height: 22, rx: 8 } },
+    kneeL:  { t: "rect",    a: { x: 101, y: 276, width: 20, height: 22, rx: 8 } },
+    shinR:  { t: "rect",    a: { x: 80, y: 300, width: 18, height: 72, rx: 9 } },
+    shinL:  { t: "rect",    a: { x: 102, y: 300, width: 18, height: 72, rx: 9 } },
+    footR:  { t: "ellipse", a: { cx: 88, cy: 386, rx: 13, ry: 9 } },
+    footL:  { t: "ellipse", a: { cx: 112, cy: 386, rx: 13, ry: 9 } }
+  };
+  const FRONT_ONLY = ["chest", "belly"];
+  const BACK_ONLY = ["back", "waist", "butt"];
+  const SHARED = REGIONS.map(r => r[0]).filter(id => !FRONT_ONLY.includes(id) && !BACK_ONLY.includes(id));
+
+  const $ = id => document.getElementById(id);
+  const pad = n => String(n).padStart(2, "0");
+  const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const todayStr = () => ymd(new Date());
+  function addDays(s, n) {
+    const [y, m, d] = s.split("-").map(Number);
+    return ymd(new Date(y, m - 1, d + n));
+  }
+  const fmtJP = s => { const [y, m, d] = s.split("-").map(Number); return `${y}年${m}月${d}日`; };
+  const fmtShort = s => { const [, m, d] = s.split("-").map(Number); return `${m}/${d}`; };
+  const makeId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+  function svgEl(tag, attrs) {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+    return e;
+  }
+  function svgText(x, y, str, cls, anchor) {
+    const t = svgEl("text", { x, y, class: cls, "text-anchor": anchor || "start" });
+    t.textContent = str;
+    return t;
+  }
+
+  // ---------- 保存データ ----------
+  function loadEntries() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(KEY) || "[]");
+      if (!Array.isArray(arr)) return [];
+      return arr
+        .filter(x => x && typeof x.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x.date)
+          && Number.isInteger(x.score) && x.score >= 0 && x.score <= 10 && Array.isArray(x.regions))
+        .map(x => ({
+          id: String(x.id || makeId()),
+          date: x.date,
+          score: x.score,
+          regions: x.regions.filter(r => NAME[r]),
+          memo: String(x.memo || "")
+        }));
+    } catch (e) {
+      return [];
+    }
+  }
+  let entries = loadEntries();
+  function persist() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(entries));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // ---------- ① 人体図 ----------
+  const selected = new Set();
+
+  function buildBody(svg, specificIds) {
+    const ids = [...specificIds, ...SHARED];
+    ids.forEach(id => {
+      const g = GEO[id];
+      const node = svgEl(g.t, { ...g.a, class: "part", "data-id": id, role: "button", tabindex: 0, "aria-label": NAME[id], "aria-pressed": "false" });
+      const title = svgEl("title", {});
+      title.textContent = NAME[id];
+      node.appendChild(title);
+      svg.appendChild(node);
+    });
+  }
+  buildBody($("bodyFront"), FRONT_ONLY);
+  buildBody($("bodyBack"), BACK_ONLY);
+
+  function toggleRegion(id) {
+    if (!NAME[id]) return;
+    if (selected.has(id)) selected.delete(id); else selected.add(id);
+    renderSelection();
+  }
+
+  function renderSelection() {
+    document.querySelectorAll(".part").forEach(node => {
+      const on = selected.has(node.dataset.id);
+      node.classList.toggle("sel", on);
+      node.setAttribute("aria-pressed", String(on));
+    });
+    const chips = $("chips");
+    chips.replaceChildren();
+    const ids = [...selected].sort((a, b) => ORDER[a] - ORDER[b]);
+    if (ids.length === 0) {
+      const p = document.createElement("p");
+      p.className = "none";
+      p.textContent = "部位が選ばれていません（選ばなくても記録できます）";
+      chips.appendChild(p);
+      return;
+    }
+    ids.forEach(id => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip";
+      b.textContent = NAME[id];
+      b.setAttribute("aria-label", `${NAME[id]}を外す`);
+      b.addEventListener("click", () => toggleRegion(id));
+      chips.appendChild(b);
+    });
+  }
+
+  function onBodyClick(e) {
+    const node = e.target.closest(".part");
+    if (node) toggleRegion(node.dataset.id);
+  }
+  function onBodyKey(e) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const node = e.target.closest(".part");
+    if (!node) return;
+    e.preventDefault();
+    toggleRegion(node.dataset.id);
+  }
+  ["bodyFront", "bodyBack"].forEach(id => {
+    $(id).addEventListener("click", onBodyClick);
+    $(id).addEventListener("keydown", onBodyKey);
+  });
+
+  function setView(front) {
+    // SVG要素は .hidden プロパティが効かないため属性で切り替える
+    $("bodyFront").toggleAttribute("hidden", !front);
+    $("bodyBack").toggleAttribute("hidden", front);
+    $("viewFront").setAttribute("aria-pressed", String(front));
+    $("viewBack").setAttribute("aria-pressed", String(!front));
+  }
+  $("viewFront").addEventListener("click", () => setView(true));
+  $("viewBack").addEventListener("click", () => setView(false));
+
+  // ---------- ② 強さ・入力 ----------
+  const scoreRange = $("score");
+  const scoreNum = $("scoreNum");
+
+  function scoreLabel(v) {
+    if (v === 0) return "痛みなし";
+    if (v <= 3) return "軽い痛み";
+    if (v <= 6) return "中くらいの痛み";
+    if (v <= 9) return "強い痛み";
+    return "最悪に近い痛み";
+  }
+  function renderScoreText(v) {
+    const t = $("scoreText");
+    t.replaceChildren();
+    const strong = document.createElement("strong");
+    strong.textContent = String(v);
+    t.appendChild(strong);
+    t.appendChild(document.createTextNode(scoreLabel(v)));
+  }
+  function setScore(v) {
+    scoreRange.value = String(v);
+    scoreNum.value = String(v);
+    renderScoreText(v);
+  }
+  scoreRange.addEventListener("input", () => {
+    const v = Number(scoreRange.value);
+    scoreNum.value = String(v);
+    renderScoreText(v);
+  });
+  // 入力中は数字欄を書き換えない（途中入力を邪魔しないため）。確定時に0〜10へ丸める
+  scoreNum.addEventListener("input", () => {
+    if (scoreNum.value === "") return;
+    const v = Number(scoreNum.value);
+    if (Number.isInteger(v) && v >= 0 && v <= 10) {
+      scoreRange.value = String(v);
+      renderScoreText(v);
+    }
+  });
+  scoreNum.addEventListener("change", () => {
+    if (scoreNum.value === "") { setScore(0); return; }
+    const v = Math.min(10, Math.max(0, Math.round(Number(scoreNum.value))));
+    setScore(Number.isFinite(v) ? v : 0);
+  });
+
+  function showMsg(text, isErr) {
+    const m = $("saveMsg");
+    m.textContent = text;
+    m.classList.toggle("err", !!isErr);
+  }
+
+  function saveEntry() {
+    const date = $("date").value;
+    if (!date) { showMsg("日付を入れてください", true); return; }
+    if (date > todayStr()) { showMsg("未来の日付は記録できません", true); return; }
+    const raw = scoreNum.value.trim();
+    const v = Number(raw);
+    if (raw === "" || !Number.isInteger(v) || v < 0 || v > 10) {
+      showMsg("痛みの強さは0〜10の整数で入力してください", true);
+      return;
+    }
+    entries.push({
+      id: makeId(),
+      date,
+      score: v,
+      regions: [...selected].sort((a, b) => ORDER[a] - ORDER[b]),
+      memo: $("memo").value.trim().slice(0, 200)
+    });
+    const ok = persist();
+    selected.clear();
+    renderSelection();
+    $("memo").value = "";
+    renderAll();
+    showMsg(ok
+      ? `記録しました（${fmtJP(date)}・強さ ${v}）`
+      : `記録を画面に反映しましたが、ブラウザに保存できませんでした。印刷・PDF保存をしてください`, !ok);
+  }
+  $("save").addEventListener("click", saveEntry);
+
+  // ---------- ③ 推移グラフ ----------
+  let range = "30";
+  const dayStats = new Map(); // 表示中の日ごとの集計
+  let chartDays = [];
+
+  function entriesOn(date) {
+    return entries.filter(e => e.date === date);
+  }
+
+  function renderChart() {
+    const svg = $("chart");
+    svg.replaceChildren();
+    dayStats.clear();
+
+    const today = todayStr();
+    const sorted = entries.slice().sort((a, b) => a.date.localeCompare(b.date));
+    const start = range === "all"
+      ? (sorted.length ? sorted[0].date : today)
+      : addDays(today, -(Number(range) - 1));
+
+    const days = [];
+    for (let d = start; d <= today; d = addDays(d, 1)) days.push(d);
+    chartDays = days;
+
+    const inRange = entries.filter(e => e.date >= start && e.date <= today);
+    inRange.forEach(e => {
+      const s = dayStats.get(e.date) || { sum: 0, n: 0 };
+      s.sum += e.score; s.n += 1;
+      dayStats.set(e.date, s);
+    });
+
+    const W = 360, H = 230, L = 30, R = 10, T = 12, B = 30;
+    const pw = W - L - R, ph = H - T - B;
+    const n = days.length;
+    const X = i => (n === 1 ? L + pw / 2 : L + (i * pw) / (n - 1));
+    const Y = v => T + ((10 - v) * ph) / 10;
+
+    // 目盛り
+    for (let v = 0; v <= 10; v += 2) {
+      svg.appendChild(svgEl("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), class: "grid" }));
+      svg.appendChild(svgText(L - 6, Y(v) + 4, String(v), "axis", "end"));
+    }
+    // 日付ラベル
+    const step = Math.max(1, Math.ceil(n / 6));
+    days.forEach((d, i) => {
+      if (i % step === 0) svg.appendChild(svgText(X(i), H - 10, fmtShort(d), "axis", "middle"));
+    });
+
+    const points = [];
+    days.forEach((d, i) => {
+      const s = dayStats.get(d);
+      if (s) points.push({ x: X(i), y: Y(s.sum / s.n), date: d });
+    });
+
+    if (points.length === 0) {
+      svg.appendChild(svgText(W / 2, H / 2, "この期間の記録はまだありません", "axis", "middle"));
+    } else {
+      if (points.length > 1) {
+        const dAttr = points.map((p, k) => `${k ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ");
+        svg.appendChild(svgEl("path", { d: dAttr, class: "trend" }));
+      }
+      const r = n > 60 ? 2.5 : 4;
+      points.forEach(p => {
+        const s = dayStats.get(p.date);
+        const c = svgEl("circle", {
+          cx: p.x.toFixed(1), cy: p.y.toFixed(1), r,
+          class: "dot", "data-date": p.date, tabindex: 0, role: "button",
+          "aria-label": `${fmtJP(p.date)} 平均 ${(s.sum / s.n).toFixed(1)}`
+        });
+        svg.appendChild(c);
+      });
+    }
+
+    // 要約
+    const summary = $("summary");
+    const periodLabel = range === "all" ? "すべての期間" : `直近${range}日`;
+    if (inRange.length === 0) {
+      summary.textContent = `${periodLabel}の記録はまだありません。`;
+    } else {
+      const avg = inRange.reduce((a, e) => a + e.score, 0) / inRange.length;
+      const latest = sorted[sorted.length - 1];
+      summary.textContent = `${periodLabel}：記録 ${inRange.length}件（${dayStats.size}日分）・平均 ${avg.toFixed(1)}。最新は ${fmtJP(latest.date)} の ${latest.score}。`;
+    }
+    $("chartInfo").textContent = "点をタップすると、その日の値と部位が表示されます。";
+  }
+
+  function showDayInfo(date) {
+    const s = dayStats.get(date);
+    if (!s) return;
+    const dayEntries = entriesOn(date);
+    const regionSet = new Set();
+    dayEntries.forEach(e => e.regions.forEach(r => regionSet.add(r)));
+    const regionNames = [...regionSet].sort((a, b) => ORDER[a] - ORDER[b]).map(r => NAME[r]);
+    const value = s.n === 1 ? `${dayEntries[0].score}` : `平均 ${(s.sum / s.n).toFixed(1)}（${s.n}件）`;
+    const parts = [`${fmtJP(date)}：${value}`];
+    parts.push(regionNames.length ? `部位：${regionNames.join("、")}` : "部位：未選択");
+    $("chartInfo").textContent = parts.join("　");
+    document.querySelectorAll("#chart .dot").forEach(d => d.classList.toggle("on", d.dataset.date === date));
+  }
+
+  $("chart").addEventListener("click", e => {
+    const d = e.target.closest(".dot");
+    if (d) showDayInfo(d.dataset.date);
+  });
+  $("chart").addEventListener("keydown", e => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const d = e.target.closest(".dot");
+    if (!d) return;
+    e.preventDefault();
+    showDayInfo(d.dataset.date);
+  });
+
+  document.querySelectorAll(".seg button[data-range]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      range = btn.dataset.range;
+      document.querySelectorAll(".seg button[data-range]").forEach(b =>
+        b.setAttribute("aria-pressed", String(b === btn)));
+      renderChart();
+    });
+  });
+
+  $("printBtn").addEventListener("click", () => window.print());
+
+  // ---------- ④ 記録一覧 ----------
+  function renderList() {
+    const list = $("list");
+    list.replaceChildren();
+    if (entries.length === 0) {
+      const p = document.createElement("p");
+      p.className = "empty";
+      p.textContent = "まだ記録がありません。上の欄から最初の記録をつけてみましょう。";
+      list.appendChild(p);
+      return;
+    }
+    // 新しい日付が上。同じ日は後から入れたものが上
+    const rows = entries.map((e, idx) => ({ e, idx }))
+      .sort((a, b) => (b.e.date.localeCompare(a.e.date)) || (b.idx - a.idx))
+      .map(x => x.e);
+
+    rows.forEach(e => {
+      const art = document.createElement("article");
+      art.className = "entry";
+
+      const row = document.createElement("div");
+      row.className = "row";
+      const date = document.createElement("span");
+      date.className = "date";
+      date.textContent = fmtJP(e.date);
+      const score = document.createElement("span");
+      score.className = "score";
+      score.textContent = `${e.score} / 10`;
+      row.append(date, score);
+
+      const parts = document.createElement("div");
+      parts.className = "meta";
+      parts.textContent = `部位：${e.regions.length ? e.regions.map(r => NAME[r]).join("、") : "未選択"}`;
+
+      art.append(row, parts);
+      if (e.memo) {
+        const memo = document.createElement("div");
+        memo.className = "meta";
+        memo.textContent = `メモ：${e.memo}`;
+        art.appendChild(memo);
+      }
+
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "del no-print";
+      del.textContent = "この記録を削除";
+      del.addEventListener("click", () => {
+        if (!window.confirm(`${fmtJP(e.date)}の記録（${e.score}/10）を削除しますか？`)) return;
+        entries = entries.filter(x => x.id !== e.id);
+        const ok = persist();
+        renderAll();
+        if (!ok) showMsg("削除は画面に反映しましたが、ブラウザへの保存に失敗しました", true);
+      });
+      art.appendChild(del);
+      list.appendChild(art);
+    });
+  }
+
+  function renderAll() {
+    renderChart();
+    renderList();
+  }
+
+  // ---------- 初期化 ----------
+  const todayValue = todayStr();
+  $("date").value = todayValue;
+  $("date").max = todayValue;
+  setView(true);
+  setScore(0);
+  renderSelection();
+  renderAll();
+})();
+</script>
+</body>
+</html>
