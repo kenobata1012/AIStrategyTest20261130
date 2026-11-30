@@ -1,0 +1,763 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>宴会仕込み計算</title>
+<meta name="description" content="人数とコースを選ぶだけで、食材ごとの仕込み量の目安と卸への発注締め切りが分かる、飲食店向けの宴会予約サポートツール。">
+<style>
+:root {
+  --bg: #f7f3ec;
+  --surface: #ffffff;
+  --surface-2: #f1ebe1;
+  --text: #2b2420;
+  --muted: #74685e;
+  --line: #e2d8ca;
+  --accent: #b8452f;
+  --accent-soft: #f6e1da;
+  --ok: #2f7a4f;
+  --ok-soft: #dff0e5;
+  --warn: #a86a00;
+  --warn-soft: #fbecc9;
+  --danger: #b3261e;
+  --danger-soft: #fadcd9;
+  --shadow: 0 1px 2px rgba(60,40,20,.06), 0 4px 14px rgba(60,40,20,.06);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1c1916;
+    --surface: #26221e;
+    --surface-2: #302a25;
+    --text: #f1ebe3;
+    --muted: #b3a798;
+    --line: #3d3630;
+    --accent: #e9785f;
+    --accent-soft: #4a2a22;
+    --ok: #7fcf9c;
+    --ok-soft: #1f3a2a;
+    --warn: #f0b84d;
+    --warn-soft: #3d3016;
+    --danger: #ff8a80;
+    --danger-soft: #4a2220;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 14px rgba(0,0,0,.25);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1c1916;
+  --surface: #26221e;
+  --surface-2: #302a25;
+  --text: #f1ebe3;
+  --muted: #b3a798;
+  --line: #3d3630;
+  --accent: #e9785f;
+  --accent-soft: #4a2a22;
+  --ok: #7fcf9c;
+  --ok-soft: #1f3a2a;
+  --warn: #f0b84d;
+  --warn-soft: #3d3016;
+  --danger: #ff8a80;
+  --danger-soft: #4a2220;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 14px rgba(0,0,0,.25);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", "Meiryo", system-ui, sans-serif;
+  line-height: 1.6;
+  font-size: 16px;
+}
+.wrap { max-width: 960px; margin: 0 auto; padding: 16px 16px 64px; }
+header.top { padding: 8px 0 16px; }
+header.top h1 { font-size: 1.5rem; margin: 0 0 4px; letter-spacing: .02em; }
+header.top p { margin: 0; color: var(--muted); font-size: .92rem; }
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+  margin-bottom: 16px;
+  box-shadow: var(--shadow);
+}
+.card h2 {
+  font-size: 1.05rem; margin: 0 0 12px;
+  display: flex; align-items: center; gap: 8px;
+}
+.step {
+  display: inline-grid; place-items: center;
+  width: 24px; height: 24px; border-radius: 50%;
+  background: var(--accent); color: #fff; font-size: .8rem; font-weight: 700;
+  flex: none;
+}
+label.lbl { display: block; font-weight: 600; font-size: .92rem; margin-bottom: 6px; }
+.hint { color: var(--muted); font-size: .82rem; }
+
+.grid2 { display: grid; gap: 16px; grid-template-columns: 1fr; }
+@media (min-width: 720px) { .grid2 { grid-template-columns: 1fr 1fr; } }
+
+input[type="date"], input[type="number"], input[type="time"], input[type="text"] {
+  font: inherit; color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  width: 100%;
+  min-height: 44px;
+}
+input:focus-visible, button:focus-visible, .course:focus-within {
+  outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 2px;
+}
+
+/* 人数 */
+.people-row { display: flex; align-items: center; gap: 8px; }
+.people-row input[type="number"] { text-align: center; font-size: 1.4rem; font-weight: 700; max-width: 110px; }
+.people-row .unit { font-weight: 600; }
+.btn-round {
+  width: 44px; height: 44px; border-radius: 50%;
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--text);
+  font-size: 1.3rem; cursor: pointer; flex: none;
+}
+.btn-round:active { transform: scale(.95); }
+input[type="range"] { width: 100%; accent-color: var(--accent); margin: 12px 0 4px; height: 28px; }
+.range-scale { display: flex; justify-content: space-between; font-size: .75rem; color: var(--muted); }
+.quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip {
+  font: inherit; font-size: .85rem;
+  border: 1px solid var(--line); background: var(--surface); color: var(--text);
+  border-radius: 999px; padding: 6px 12px; cursor: pointer; min-height: 36px;
+}
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* コース */
+.courses { display: grid; gap: 10px; grid-template-columns: 1fr; }
+@media (min-width: 720px) { .courses { grid-template-columns: repeat(3, 1fr); } }
+.course { position: relative; display: block; cursor: pointer; }
+.course input { position: absolute; opacity: 0; pointer-events: none; }
+.course .inner {
+  border: 2px solid var(--line); border-radius: 12px; padding: 12px 14px;
+  background: var(--surface); height: 100%;
+  transition: border-color .15s, background .15s;
+}
+.course input:checked + .inner { border-color: var(--accent); background: var(--accent-soft); }
+.course .name { font-weight: 700; font-size: 1.05rem; }
+.course .price { color: var(--accent); font-weight: 700; margin-left: 6px; }
+.course ul { margin: 6px 0 0; padding-left: 1.1em; font-size: .82rem; color: var(--muted); }
+
+.seg { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.seg button {
+  flex: 1; font: inherit; font-size: .9rem; padding: 10px 6px; min-height: 44px;
+  background: var(--surface); color: var(--text); border: 0; border-right: 1px solid var(--line); cursor: pointer;
+}
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #fff; font-weight: 700; }
+
+.loss-val { font-weight: 700; color: var(--accent); }
+
+/* サマリー */
+.summary { display: grid; gap: 10px; grid-template-columns: repeat(2, 1fr); }
+@media (min-width: 720px) { .summary { grid-template-columns: repeat(4, 1fr); } }
+.stat { background: var(--surface-2); border-radius: 12px; padding: 12px; }
+.stat .k { font-size: .78rem; color: var(--muted); }
+.stat .v { font-size: 1.25rem; font-weight: 700; line-height: 1.3; }
+.stat .s { font-size: .78rem; color: var(--muted); }
+.stat.alert .v { color: var(--danger); }
+
+/* 締め切りタイムライン */
+.timeline { list-style: none; margin: 0; padding: 0; }
+.timeline li {
+  display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center;
+  padding: 12px; border-radius: 12px; margin-bottom: 8px; border: 1px solid var(--line);
+  background: var(--surface);
+}
+.timeline .when { font-weight: 700; font-size: 1.05rem; }
+.timeline .who { font-size: .88rem; color: var(--muted); }
+.badge {
+  font-size: .78rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; white-space: nowrap;
+}
+.b-ok { background: var(--ok-soft); color: var(--ok); }
+.b-warn { background: var(--warn-soft); color: var(--warn); }
+.b-danger { background: var(--danger-soft); color: var(--danger); }
+.timeline li.over { border-color: var(--danger); }
+.timeline li.soon { border-color: var(--warn); }
+
+/* 仕込み量 */
+.supplier { border: 1px solid var(--line); border-radius: 12px; margin-bottom: 12px; overflow: hidden; }
+.supplier-head {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
+  padding: 10px 12px; background: var(--surface-2);
+}
+.supplier-head .t { font-weight: 700; }
+.supplier-head .d { font-size: .85rem; color: var(--muted); }
+.items { list-style: none; margin: 0; padding: 0; }
+.items li {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 2px 10px; align-items: center;
+  padding: 10px 12px; border-top: 1px solid var(--line);
+}
+.items li.done .iname, .items li.done .qty { text-decoration: line-through; color: var(--muted); }
+.items input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--ok); grid-row: span 2; }
+.iname { font-weight: 600; }
+.ifor { font-size: .78rem; color: var(--muted); grid-column: 2; }
+.qty { font-weight: 700; font-size: 1.1rem; text-align: right; white-space: nowrap; }
+.pack { font-size: .78rem; color: var(--muted); text-align: right; grid-column: 3; white-space: nowrap; }
+.supplier-foot { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+
+.btn {
+  font: inherit; font-size: .9rem; font-weight: 600;
+  border-radius: 10px; padding: 10px 14px; min-height: 44px; cursor: pointer;
+  border: 1px solid var(--accent); background: var(--accent); color: #fff;
+}
+.btn.ghost { background: transparent; color: var(--accent); }
+.btn:active { transform: translateY(1px); }
+
+details.settings summary { cursor: pointer; font-weight: 700; padding: 4px 0; list-style: none; }
+details.settings summary::-webkit-details-marker { display: none; }
+details.settings summary::before { content: "▶"; display: inline-block; margin-right: 8px; font-size: .75rem; transition: transform .15s; }
+details.settings[open] summary::before { transform: rotate(90deg); }
+.sup-set { border-top: 1px solid var(--line); padding: 12px 0; display: grid; gap: 8px; }
+.sup-set .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sup-set .sname { font-weight: 700; }
+.days { display: flex; flex-wrap: wrap; gap: 4px; }
+.days .chip { min-width: 40px; padding: 6px 8px; }
+
+.toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px);
+  background: var(--text); color: var(--bg); padding: 10px 18px; border-radius: 999px;
+  font-size: .9rem; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 10;
+  max-width: calc(100% - 32px);
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.note { font-size: .8rem; color: var(--muted); margin-top: 8px; }
+.empty { color: var(--muted); padding: 8px 0; }
+
+@media print {
+  body { background: #fff; color: #000; }
+  .no-print, .supplier-foot, .toast { display: none !important; }
+  .card { box-shadow: none; break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>宴会仕込み計算</h1>
+    <p>人数とコースを選ぶと、食材ごとの仕込み量と卸への発注締め切りがすぐ分かります。</p>
+  </header>
+
+  <!-- 入力 -->
+  <section class="card">
+    <h2><span class="step">1</span>予約の内容</h2>
+    <div class="grid2">
+      <div>
+        <label class="lbl" for="eventDate">宴会の日</label>
+        <input type="date" id="eventDate">
+        <div class="hint" id="eventHint"></div>
+      </div>
+      <div>
+        <label class="lbl" for="peopleNum">人数</label>
+        <div class="people-row">
+          <button class="btn-round" type="button" id="minus" aria-label="1人減らす">−</button>
+          <input type="number" id="peopleNum" min="2" max="120" inputmode="numeric" value="20">
+          <span class="unit">名</span>
+          <button class="btn-round" type="button" id="plus" aria-label="1人増やす">＋</button>
+        </div>
+        <input type="range" id="peopleRange" min="2" max="120" value="20" aria-label="人数スライダー">
+        <div class="range-scale"><span>2名</span><span>60名</span><span>120名</span></div>
+        <div class="quick" id="quickPeople"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span class="step">2</span>コースを選ぶ</h2>
+    <div class="courses" id="courses" role="radiogroup" aria-label="コース"></div>
+  </section>
+
+  <section class="card">
+    <h2><span class="step">3</span>調整</h2>
+    <div class="grid2">
+      <div>
+        <span class="lbl" id="appLbl">お客様の食べる量</span>
+        <div class="seg" id="appetite" role="group" aria-labelledby="appLbl">
+          <button type="button" data-v="0.9">少なめ<br><small>年配・女性中心</small></button>
+          <button type="button" data-v="1">ふつう</button>
+          <button type="button" data-v="1.15">多め<br><small>学生・運動部</small></button>
+        </div>
+      </div>
+      <div>
+        <label class="lbl" for="loss">ロス・予備の上乗せ <span class="loss-val" id="lossVal">10%</span></label>
+        <input type="range" id="loss" min="0" max="25" step="1" value="10">
+        <div class="range-scale"><span>0%</span><span>ぎりぎり ← → 余裕</span><span>25%</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 結果 -->
+  <section class="card">
+    <h2>結果のまとめ</h2>
+    <div class="summary" id="summary"></div>
+  </section>
+
+  <section class="card">
+    <h2>発注の締め切り</h2>
+    <ul class="timeline" id="timeline"></ul>
+    <p class="note">締め切りは卸ごとの「何日前・何時まで」と定休日から計算しています。定休日に当たる場合は前の営業日に繰り上げます。</p>
+  </section>
+
+  <section class="card">
+    <h2>食材ごとの仕込み量（目安）</h2>
+    <div id="items"></div>
+    <div class="no-print" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+      <button class="btn" type="button" id="copyAll">発注メモをまとめてコピー</button>
+      <button class="btn ghost" type="button" id="printBtn">印刷する</button>
+      <button class="btn ghost" type="button" id="clearChecks">チェックを外す</button>
+    </div>
+    <p class="note">量は1人前の標準量 × 人数 × 食べる量 × (1 + ロス率) で計算し、発注単位に切り上げた数も表示しています。あくまで目安です。</p>
+  </section>
+
+  <section class="card no-print">
+    <details class="settings" id="settingsBox">
+      <summary>卸の設定（締め切り・定休日を変更）</summary>
+      <div id="supSettings"></div>
+      <button class="btn ghost" type="button" id="resetSup">初期設定に戻す</button>
+    </details>
+  </section>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- データ ----------
+  var DEFAULT_SUPPLIERS = {
+    fish:  { name: "鮮魚（魚屋）",       lead: 2, cutoff: "15:00", closed: [0, 3] },
+    meat:  { name: "精肉店",             lead: 3, cutoff: "17:00", closed: [0] },
+    veg:   { name: "青果（八百屋）",     lead: 1, cutoff: "18:00", closed: [0] },
+    dairy: { name: "卵・乳製品",         lead: 2, cutoff: "16:00", closed: [0] },
+    dry:   { name: "業務卸（米・乾物・冷凍）", lead: 5, cutoff: "12:00", closed: [0, 6] }
+  };
+  var SUP_ORDER = ["dry", "meat", "fish", "dairy", "veg"];
+
+  // unit: g / ml / 個 / 尾 / 枚
+  var ING = {
+    maguro:  { name: "マグロ（柵）",     sup: "fish",  unit: "g",  pack: 500,  packLabel: "柵" },
+    salmon:  { name: "サーモン（柵）",   sup: "fish",  unit: "g",  pack: 500,  packLabel: "柵" },
+    hamachi: { name: "ハマチ（柵）",     sup: "fish",  unit: "g",  pack: 500,  packLabel: "柵" },
+    tai:     { name: "真鯛（柵）",       sup: "fish",  unit: "g",  pack: 400,  packLabel: "柵" },
+    amaebi:  { name: "甘海老",           sup: "fish",  unit: "尾", pack: 30,   packLabel: "パック" },
+    ebi:     { name: "天ぷら用海老",     sup: "dry",   unit: "尾", pack: 20,   packLabel: "冷凍パック" },
+    torimomo:{ name: "鶏もも肉",         sup: "meat",  unit: "g",  pack: 2000, packLabel: "袋(2kg)" },
+    buta:    { name: "豚バラ肉",         sup: "meat",  unit: "g",  pack: 1000, packLabel: "kgパック" },
+    wagyu:   { name: "和牛ロース",       sup: "meat",  unit: "g",  pack: 1000, packLabel: "kgブロック" },
+    egg:     { name: "卵",               sup: "dairy", unit: "個", pack: 10,   packLabel: "パック(10個)" },
+    cream:   { name: "生クリーム",       sup: "dairy", unit: "ml", pack: 1000, packLabel: "本(1L)" },
+    icecream:{ name: "バニラアイス",     sup: "dry",   unit: "ml", pack: 2000, packLabel: "箱(2L)" },
+    lettuce: { name: "レタス",           sup: "veg",   unit: "g",  pack: 400,  packLabel: "玉" },
+    tomato:  { name: "トマト",           sup: "veg",   unit: "g",  pack: 150,  packLabel: "個" },
+    cabbage: { name: "キャベツ",         sup: "veg",   unit: "g",  pack: 1200, packLabel: "玉" },
+    daikon:  { name: "大根（つま用）",   sup: "veg",   unit: "g",  pack: 1000, packLabel: "本" },
+    kisetsu: { name: "季節野菜（天ぷら）", sup: "veg", unit: "g",  pack: 1000, packLabel: "kg" },
+    negi:    { name: "長ねぎ",           sup: "veg",   unit: "g",  pack: 100,  packLabel: "本" },
+    lemon:   { name: "レモン",           sup: "veg",   unit: "個", pack: 1,    packLabel: "個" },
+    rice:    { name: "米",               sup: "dry",   unit: "g",  pack: 5000, packLabel: "袋(5kg)" },
+    noodle:  { name: "中華麺",           sup: "dry",   unit: "g",  pack: 150,  packLabel: "玉" },
+    karaage: { name: "唐揚げ粉",         sup: "dry",   unit: "g",  pack: 1000, packLabel: "袋(1kg)" },
+    tenko:   { name: "天ぷら粉",         sup: "dry",   unit: "g",  pack: 1000, packLabel: "袋(1kg)" },
+    oil:     { name: "揚げ油",           sup: "dry",   unit: "ml", pack: 16500, packLabel: "缶(16.5kg)" }
+  };
+
+  // items: [食材ID, 1人あたりの量, 使う料理]
+  var COURSES = {
+    ume: {
+      name: "梅コース", price: 3500,
+      dishes: ["刺身二種盛り", "グリーンサラダ", "鶏の唐揚げ", "焼きそば", "バニラアイス"],
+      items: [
+        ["maguro", 40, "刺身"], ["salmon", 30, "刺身"], ["daikon", 30, "刺身のつま"],
+        ["lettuce", 40, "サラダ"], ["tomato", 30, "サラダ"],
+        ["torimomo", 120, "唐揚げ"], ["karaage", 15, "唐揚げ"], ["lemon", 0.15, "唐揚げ"],
+        ["noodle", 70, "焼きそば"], ["cabbage", 50, "焼きそば"], ["buta", 30, "焼きそば"],
+        ["oil", 25, "揚げ物"], ["icecream", 60, "デザート"]
+      ]
+    },
+    take: {
+      name: "竹コース", price: 5000,
+      dishes: ["刺身三種盛り", "グリーンサラダ", "茶碗蒸し", "鶏の唐揚げ", "海老と野菜の天ぷら", "握り寿司", "バニラアイス"],
+      items: [
+        ["maguro", 50, "刺身・寿司"], ["hamachi", 40, "刺身"], ["salmon", 40, "刺身・寿司"], ["daikon", 30, "刺身のつま"],
+        ["lettuce", 40, "サラダ"], ["tomato", 30, "サラダ"],
+        ["egg", 0.5, "茶碗蒸し"], ["negi", 10, "茶碗蒸し・薬味"],
+        ["torimomo", 90, "唐揚げ"], ["karaage", 12, "唐揚げ"], ["lemon", 0.15, "唐揚げ"],
+        ["ebi", 2, "天ぷら"], ["kisetsu", 60, "天ぷら"], ["tenko", 20, "天ぷら"],
+        ["rice", 80, "寿司"], ["oil", 40, "揚げ物"], ["icecream", 60, "デザート"]
+      ]
+    },
+    matsu: {
+      name: "松コース", price: 7000,
+      dishes: ["刺身四種盛り（甘海老付き）", "茶碗蒸し", "海老と野菜の天ぷら", "和牛ロースの炙り", "土鍋ご飯", "季節のサラダ", "自家製アイス"],
+      items: [
+        ["maguro", 60, "刺身"], ["tai", 40, "刺身"], ["hamachi", 40, "刺身"], ["amaebi", 2, "刺身"], ["daikon", 30, "刺身のつま"],
+        ["egg", 1.5, "茶碗蒸し・アイス"], ["negi", 15, "薬味"],
+        ["ebi", 2, "天ぷら"], ["kisetsu", 70, "天ぷら"], ["tenko", 20, "天ぷら"],
+        ["wagyu", 80, "和牛炙り"], ["lettuce", 30, "サラダ"], ["tomato", 30, "サラダ"],
+        ["rice", 90, "土鍋ご飯"], ["oil", 30, "揚げ物"], ["cream", 40, "自家製アイス"]
+      ]
+    }
+  };
+
+  var WEEK = ["日", "月", "火", "水", "木", "金", "土"];
+  var STORE_KEY = "enkai-shikomi-v1";
+
+  // ---------- 状態 ----------
+  var state = {
+    date: "",
+    people: 20,
+    course: "take",
+    appetite: 1,
+    loss: 10,
+    suppliers: clone(DEFAULT_SUPPLIERS),
+    checked: {}
+  };
+
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function load() {
+    try {
+      var raw = localStorage.getItem(STORE_KEY);
+      if (!raw) return;
+      var s = JSON.parse(raw);
+      ["date", "people", "course", "appetite", "loss", "checked"].forEach(function (k) {
+        if (s[k] !== undefined) state[k] = s[k];
+      });
+      if (s.suppliers) {
+        Object.keys(DEFAULT_SUPPLIERS).forEach(function (k) {
+          if (s.suppliers[k]) state.suppliers[k] = s.suppliers[k];
+        });
+      }
+      if (!COURSES[state.course]) state.course = "take";
+    } catch (e) { /* 保存できない環境でも動く */ }
+  }
+  function save() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  // ---------- 日付ユーティリティ ----------
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function toISO(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+  function parseISO(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || "");
+    if (!m) return null;
+    return new Date(+m[1], +m[2] - 1, +m[3]);
+  }
+  function fmtDate(d) { return (d.getMonth() + 1) + "/" + d.getDate() + "（" + WEEK[d.getDay()] + "）"; }
+  function addDays(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return x; }
+
+  function deadlineFor(sup, eventDate) {
+    var d = addDays(eventDate, -sup.lead);
+    var guard = 0;
+    while (sup.closed.indexOf(d.getDay()) !== -1 && guard < 7) { d = addDays(d, -1); guard++; }
+    var t = (sup.cutoff || "17:00").split(":");
+    d.setHours(+t[0] || 0, +t[1] || 0, 0, 0);
+    return d;
+  }
+  function remainText(ms) {
+    if (ms <= 0) return "締切を過ぎています";
+    var h = Math.floor(ms / 3600000);
+    var d = Math.floor(h / 24);
+    if (d >= 1) return "あと" + d + "日" + (h % 24) + "時間";
+    if (h >= 1) return "あと" + h + "時間";
+    return "あと" + Math.max(1, Math.floor(ms / 60000)) + "分";
+  }
+
+  // ---------- 数量 ----------
+  function fmtQty(v, unit) {
+    if (unit === "g") return v >= 1000 ? (Math.round(v / 100) / 10).toFixed(1) + " kg" : Math.round(v) + " g";
+    if (unit === "ml") return v >= 1000 ? (Math.round(v / 100) / 10).toFixed(1) + " L" : Math.round(v) + " ml";
+    return Math.ceil(v) + " " + unit;
+  }
+  function fmtPer(v, unit) {
+    return (Math.round(v * 100) / 100) + " " + unit;
+  }
+  function packText(v, ing) {
+    var n = Math.ceil(v / ing.pack - 1e-9);
+    if (ing.packLabel === "個" || ing.packLabel === "玉" || ing.packLabel === "本" || ing.packLabel === "柵" || ing.packLabel === "kg") {
+      return "発注目安：" + n + " " + ing.packLabel;
+    }
+    return "発注目安：" + n + " × " + ing.packLabel;
+  }
+
+  function calc() {
+    var course = COURSES[state.course];
+    var factor = state.people * state.appetite * (1 + state.loss / 100);
+    var map = {};
+    course.items.forEach(function (it) {
+      var id = it[0];
+      if (!map[id]) map[id] = { id: id, per: 0, uses: [] };
+      map[id].per += it[1];
+      if (map[id].uses.indexOf(it[2]) === -1) map[id].uses.push(it[2]);
+    });
+    var bySup = {};
+    Object.keys(map).forEach(function (id) {
+      var ing = ING[id];
+      var row = map[id];
+      row.total = row.per * factor;
+      row.ing = ing;
+      (bySup[ing.sup] = bySup[ing.sup] || []).push(row);
+    });
+    return bySup;
+  }
+
+  // ---------- 描画 ----------
+  var $ = function (id) { return document.getElementById(id); };
+
+  function renderCourses() {
+    var html = "";
+    Object.keys(COURSES).forEach(function (k) {
+      var c = COURSES[k];
+      html += '<label class="course"><input type="radio" name="course" value="' + k + '"' + (state.course === k ? " checked" : "") + '>' +
+        '<div class="inner"><span class="name">' + c.name + '</span><span class="price">' + c.price.toLocaleString() + '円</span>' +
+        '<span class="hint">（' + c.dishes.length + '品）</span><ul>' +
+        c.dishes.map(function (d) { return "<li>" + d + "</li>"; }).join("") + "</ul></div></label>";
+    });
+    $("courses").innerHTML = html;
+  }
+
+  function renderQuick() {
+    var vals = [10, 20, 30, 40, 50, 80];
+    $("quickPeople").innerHTML = vals.map(function (v) {
+      return '<button type="button" class="chip" data-p="' + v + '" aria-pressed="' + (state.people === v) + '">' + v + '名</button>';
+    }).join("");
+  }
+
+  function renderSettings() {
+    var html = "";
+    SUP_ORDER.forEach(function (k) {
+      var s = state.suppliers[k];
+      html += '<div class="sup-set" data-sup="' + k + '"><div class="sname">' + s.name + '</div><div class="row">' +
+        '<label><span class="hint">宴会の何日前まで</span><input type="number" min="0" max="14" data-f="lead" value="' + s.lead + '"></label>' +
+        '<label><span class="hint">締め時刻</span><input type="time" data-f="cutoff" value="' + s.cutoff + '"></label></div>' +
+        '<div><span class="hint">定休日（タップで切替）</span><div class="days">' +
+        WEEK.map(function (w, i) {
+          return '<button type="button" class="chip" data-day="' + i + '" aria-pressed="' + (s.closed.indexOf(i) !== -1) + '">' + w + '</button>';
+        }).join("") + "</div></div></div>";
+    });
+    $("supSettings").innerHTML = html;
+  }
+
+  function render() {
+    // 入力の同期
+    $("peopleNum").value = state.people;
+    $("peopleRange").value = state.people;
+    $("eventDate").value = state.date;
+    $("loss").value = state.loss;
+    $("lossVal").textContent = state.loss + "%";
+    Array.prototype.forEach.call($("appetite").querySelectorAll("button"), function (b) {
+      b.setAttribute("aria-pressed", String(+b.dataset.v === state.appetite));
+    });
+    Array.prototype.forEach.call($("quickPeople").querySelectorAll(".chip"), function (b) {
+      b.setAttribute("aria-pressed", String(+b.dataset.p === state.people));
+    });
+
+    var course = COURSES[state.course];
+    var eventDate = parseISO(state.date);
+    var now = new Date();
+    var bySup = calc();
+    var sups = SUP_ORDER.filter(function (k) { return bySup[k]; });
+
+    // イベント日のヒント
+    if (eventDate) {
+      var today = new Date(); today.setHours(0, 0, 0, 0);
+      var diff = Math.round((eventDate - today) / 86400000);
+      $("eventHint").textContent = fmtDate(eventDate) + (diff > 0 ? " ・ " + diff + "日後" : diff === 0 ? " ・ 本日" : " ・ 過去の日付です");
+    } else {
+      $("eventHint").textContent = "日付を選ぶと締め切りが出ます";
+    }
+
+    // 締め切り
+    var deadlines = sups.map(function (k) {
+      var s = state.suppliers[k];
+      return { key: k, sup: s, at: eventDate ? deadlineFor(s, eventDate) : null, count: bySup[k].length };
+    }).sort(function (a, b) { return a.at && b.at ? a.at - b.at : 0; });
+
+    var tl = "";
+    if (!eventDate) {
+      tl = '<li class="empty">宴会の日を選んでください。</li>';
+    } else {
+      deadlines.forEach(function (d) {
+        var ms = d.at - now;
+        var cls = ms <= 0 ? "over" : ms < 48 * 3600000 ? "soon" : "";
+        var badge = ms <= 0 ? "b-danger" : ms < 48 * 3600000 ? "b-warn" : "b-ok";
+        tl += '<li class="' + cls + '"><div><div class="when">' + fmtDate(d.at) + " " + d.sup.cutoff + ' まで</div>' +
+          '<div class="who">' + d.sup.name + "・" + d.count + "品目（" + d.sup.lead + "日前締め）</div></div>" +
+          '<span class="badge ' + badge + '">' + remainText(ms) + "</span></li>";
+      });
+    }
+    $("timeline").innerHTML = tl;
+
+    // サマリー
+    var first = deadlines.length && eventDate ? deadlines[0] : null;
+    var overCount = eventDate ? deadlines.filter(function (d) { return d.at - now <= 0; }).length : 0;
+    var totalPortions = Math.round(state.people * state.appetite * (1 + state.loss / 100) * 10) / 10;
+    $("summary").innerHTML =
+      stat("人数・コース", state.people + "名", course.name + " " + course.price.toLocaleString() + "円") +
+      stat("売上の目安", (state.people * course.price).toLocaleString() + "円", "税・飲み物別") +
+      stat("仕込みの人前", totalPortions + "人前", "食べる量・ロス込み") +
+      (first
+        ? stat("最初の締め切り", fmtDate(first.at), first.sup.name + "・" + remainText(first.at - now), overCount > 0)
+        : stat("最初の締め切り", "—", "宴会の日を選択"));
+
+    // 仕込み量
+    var html = "";
+    sups.forEach(function (k) {
+      var s = state.suppliers[k];
+      var at = eventDate ? deadlineFor(s, eventDate) : null;
+      html += '<div class="supplier"><div class="supplier-head"><span class="t">' + s.name + "</span>" +
+        '<span class="d">' + (at ? "発注締め切り " + fmtDate(at) + " " + s.cutoff : "締め切り：日付未選択") + "</span></div><ul class=\"items\">";
+      bySup[k].forEach(function (r) {
+        var ck = state.course + ":" + r.id;
+        var done = !!state.checked[ck];
+        html += '<li class="' + (done ? "done" : "") + '"><input type="checkbox" data-ck="' + ck + '"' + (done ? " checked" : "") +
+          ' aria-label="' + r.ing.name + 'を発注済みにする">' +
+          '<span class="iname">' + r.ing.name + "</span>" +
+          '<span class="qty">' + fmtQty(r.total, r.ing.unit) + "</span>" +
+          '<span class="ifor">' + r.uses.join("・") + "／1人 " + fmtPer(r.per, r.ing.unit) + "</span>" +
+          '<span class="pack">' + packText(r.total, r.ing) + "</span></li>";
+      });
+      html += '</ul><div class="supplier-foot"><button type="button" class="btn ghost" data-copy="' + k + '">' + s.name + " の発注メモをコピー</button></div></div>";
+    });
+    $("items").innerHTML = html;
+    save();
+  }
+
+  function stat(k, v, s, alert) {
+    return '<div class="stat' + (alert ? " alert" : "") + '"><div class="k">' + k + '</div><div class="v">' + v + '</div><div class="s">' + s + "</div></div>";
+  }
+
+  // ---------- 発注メモ ----------
+  function orderText(k, bySup) {
+    var s = state.suppliers[k];
+    var eventDate = parseISO(state.date);
+    var lines = ["【発注】" + s.name + " 御中"];
+    if (eventDate) {
+      lines.push("納品希望：" + fmtDate(addDays(eventDate, k === "veg" || k === "fish" ? 0 : -1)) + " 午前");
+      lines.push("（" + fmtDate(eventDate) + " 宴会 " + state.people + "名・" + COURSES[state.course].name + "）");
+    }
+    bySup[k].forEach(function (r) {
+      lines.push("・" + r.ing.name + "　" + fmtQty(r.total, r.ing.unit) + "（" + packText(r.total, r.ing).replace("発注目安：", "") + "）");
+    });
+    lines.push("よろしくお願いいたします。");
+    return lines.join("\n");
+  }
+
+  function copy(text, msg) {
+    function fallback() {
+      var ta = document.createElement("textarea");
+      ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) {}
+      document.body.removeChild(ta);
+      toast(ok ? msg : "コピーできませんでした");
+    }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () { toast(msg); }, fallback);
+    } else { fallback(); }
+  }
+
+  var toastTimer;
+  function toast(msg) {
+    var t = $("toast");
+    t.textContent = msg; t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove("show"); }, 1800);
+  }
+
+  // ---------- イベント ----------
+  function setPeople(v) {
+    v = Math.round(+v);
+    if (!isFinite(v)) return;
+    state.people = Math.min(120, Math.max(2, v));
+    render();
+  }
+
+  function bind() {
+    $("peopleRange").addEventListener("input", function (e) { setPeople(e.target.value); });
+    $("peopleNum").addEventListener("change", function (e) { setPeople(e.target.value); });
+    $("minus").addEventListener("click", function () { setPeople(state.people - 1); });
+    $("plus").addEventListener("click", function () { setPeople(state.people + 1); });
+    $("quickPeople").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-p]"); if (b) setPeople(b.dataset.p);
+    });
+    $("eventDate").addEventListener("change", function (e) { state.date = e.target.value; render(); });
+    $("courses").addEventListener("change", function (e) {
+      if (e.target.name === "course") { state.course = e.target.value; render(); }
+    });
+    $("appetite").addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (b) { state.appetite = +b.dataset.v; render(); }
+    });
+    $("loss").addEventListener("input", function (e) { state.loss = +e.target.value; render(); });
+
+    $("items").addEventListener("change", function (e) {
+      if (e.target.dataset.ck) {
+        if (e.target.checked) state.checked[e.target.dataset.ck] = true;
+        else delete state.checked[e.target.dataset.ck];
+        render();
+      }
+    });
+    $("items").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-copy]");
+      if (b) copy(orderText(b.dataset.copy, calc()), "発注メモをコピーしました");
+    });
+    $("copyAll").addEventListener("click", function () {
+      var bySup = calc();
+      var text = SUP_ORDER.filter(function (k) { return bySup[k]; })
+        .map(function (k) { return orderText(k, bySup); }).join("\n\n――――――――\n\n");
+      copy(text, "すべての発注メモをコピーしました");
+    });
+    $("printBtn").addEventListener("click", function () { window.print(); });
+    $("clearChecks").addEventListener("click", function () { state.checked = {}; render(); toast("チェックを外しました"); });
+
+    // 卸の設定
+    $("supSettings").addEventListener("change", function (e) {
+      var box = e.target.closest("[data-sup]"); if (!box || !e.target.dataset.f) return;
+      var s = state.suppliers[box.dataset.sup];
+      if (e.target.dataset.f === "lead") s.lead = Math.min(14, Math.max(0, Math.round(+e.target.value) || 0));
+      if (e.target.dataset.f === "cutoff" && e.target.value) s.cutoff = e.target.value;
+      render();
+    });
+    $("supSettings").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-day]"); if (!b) return;
+      var box = b.closest("[data-sup]");
+      var s = state.suppliers[box.dataset.sup];
+      var d = +b.dataset.day;
+      var i = s.closed.indexOf(d);
+      if (i === -1) { if (s.closed.length < 6) s.closed.push(d); else { toast("営業日を1日以上残してください"); return; } }
+      else s.closed.splice(i, 1);
+      b.setAttribute("aria-pressed", String(i === -1));
+      render();
+    });
+    $("resetSup").addEventListener("click", function () {
+      state.suppliers = clone(DEFAULT_SUPPLIERS); renderSettings(); render(); toast("卸の設定を初期値に戻しました");
+    });
+
+    // 締め切りの残り時間を1分ごとに更新
+    setInterval(render, 60000);
+  }
+
+  // ---------- 起動 ----------
+  load();
+  if (!state.date) state.date = toISO(addDays(new Date(), 7));
+  renderCourses();
+  renderQuick();
+  renderSettings();
+  bind();
+  render();
+})();
+</script>
+</body>
+</html>
